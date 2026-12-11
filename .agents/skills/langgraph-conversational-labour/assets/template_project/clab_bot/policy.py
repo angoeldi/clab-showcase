@@ -27,6 +27,13 @@ def _match_rule(rule_when: Dict[str, Any], analysis: AnalysisResult, memory: Bot
     if stage_in is not None and analysis.stage not in list(stage_in):
         return False
 
+    if "intent_in" in rule_when:
+        intent_in = rule_when["intent_in"]
+        if not isinstance(intent_in, list) or not intent_in or not all(isinstance(i, str) for i in intent_in):
+            raise ValueError("intent_in must be a non-empty list of intent IDs")
+        if analysis.user_intent not in intent_in:
+            return False
+
     risk_gte = rule_when.get("risk_gte")
     if risk_gte is not None and analysis.signals.risk < int(risk_gte):
         return False

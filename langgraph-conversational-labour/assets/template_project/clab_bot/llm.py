@@ -48,7 +48,9 @@ async def json_schema_call(
         text={
             "format": {
                 "type": "json_schema",
-                "json_schema": {"name": schema_name, "schema": schema, "strict": True},
+                "name": schema_name,
+                "schema": schema,
+                "strict": True,
             }
         },
     )

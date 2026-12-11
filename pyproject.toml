@@ -33,3 +33,6 @@ dev = [
 where = ["."]
 include = ["haiku_example", "*_example", "clab_bot"]
 exclude = ["tests*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

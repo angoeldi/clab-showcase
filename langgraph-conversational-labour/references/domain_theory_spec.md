@@ -65,9 +65,21 @@ interventions:
     purpose: "Bring user back to goal, plan, or constraints."
   - id: "SUMMARISE"
     purpose: "Create an explicit status card + next step."
+  - id: "SAFETY"
+    purpose: "Apply the configured safety policy."
 
 action_policy:
+  intents:
+    request_challenge: "Asks for a harder exercise."
   rules:
+    - when: {risk_gte: 4}
+      then:
+        action: "SAFETY"
+        params: {mode: "crisis"}
+    - when: {intent_in: [request_challenge]}
+      then:
+        action: "CHALLENGE"
+        params: {guidance: "Invite one harder attempt without supplying the answer."}
     - when:
         stage_in: ["intake"]
         missing_any: ["goal", "constraints"]
@@ -75,17 +87,12 @@ action_policy:
         action: "PROBE"
         params:
           question_style: "short"
-    - when:
-        risk_gte: 4
+    - when: {default: true}
       then:
-        action: "SAFETY"
-        params:
-          mode: "de_escalate_and_refer"
+        action: "SUMMARISE"
 
   llm_fallback:
-    enabled: true
-    allowed_actions: ["PROBE","REFLECT","CHALLENGE","INSTRUCT","REDIRECT","SUMMARISE"]
-    disallowed_actions: ["DIAGNOSE","PRESCRIBE"]
+    enabled: false
 
 safety:
   red_flags:
@@ -120,10 +127,11 @@ Never present hypotheses as facts.
 
 ## 4. Action selection
 
-The scaffold uses:
+The analyzer uses the previous assistant reply without the status card to interpret follow-ups. Optional `action_policy.intents` maps labels to descriptions. It constrains the analyzer to those labels plus `other` for unclear matches. Without the mapping, `user_intent` remains free-form.
 
-1) **Rule-first** mapping (structured intervention) for reliability.
-2) **LLM fallback** (adaptive generation) only when no rule matches.
+Rules run in order. The first match wins. Combine `intent_in` and `stage_in` lists with `missing_any` and `risk_gte` to require all supplied conditions. Keep an unconditional `default: true` rule last. It prevents the optional model fallback from running.
+
+For actions other than `PROBE`, `SUMMARISE` and `SAFETY`, `params.next_step` can set a status hint. Use `null` to omit it when no action has been agreed.
 
 ## 5. How this maps to code
 

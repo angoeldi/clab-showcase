@@ -1,6 +1,6 @@
 meta:
   name: "Haiku Tutor (Simple Example)"
-  version: "0.1"
+  version: "0.2"
   description: "A minimal conversational labour bot that tutors users in writing haiku."
 
 runtime:
@@ -31,9 +31,6 @@ constructs:
   - id: "risk"
     label: "Safety risk"
     scale: {min: 0, max: 5, anchor_min: "none", anchor_max: "critical"}
-  - id: "syllable_control"
-    label: "Syllable control confidence"
-    scale: {min: 0, max: 5, anchor_min: "struggling", anchor_max: "strong"}
 
 interventions:
   - id: "PROBE"
@@ -54,7 +51,52 @@ interventions:
     purpose: "Switch to safety-first response behavior for high-risk input."
 
 action_policy:
+  intents:
+    request_feedback: "Shares a draft for review or asks for feedback on an earlier draft."
+    request_example: "Asks for a model line or poem, or accepts an offer to see one."
+    try_first: "Wants to try writing or revising independently before seeing an example."
+    request_challenge: "Asks for a harder exercise or a new creative constraint."
+    request_summary: "Asks to review progress or recap the lesson."
+    request_instruction: "Asks how a technique works or how to practise it."
+
   rules:
+    - when:
+        risk_gte: 4
+      then:
+        action: "SAFETY"
+        params:
+          mode: "crisis"
+    - when: {intent_in: [try_first]}
+      then:
+        action: "PROBE"
+        params:
+          question: "What line would you like to try?"
+          guidance: "Leave room for the learner's attempt. Do not write a line for them."
+    - when: {intent_in: [request_feedback]}
+      then:
+        action: "FEEDBACK"
+        params:
+          guidance: "Discuss one detail from the draft and suggest a revision to try. Ask for the draft if absent."
+    - when: {intent_in: [request_example]}
+      then:
+        action: "EXAMPLE"
+        params:
+          guidance: "Show one short example and explain a choice the learner can try."
+    - when: {intent_in: [request_challenge]}
+      then:
+        action: "CHALLENGE"
+        params:
+          guidance: "Offer one new constraint and leave the writing to the learner."
+    - when: {intent_in: [request_summary]}
+      then:
+        action: "SUMMARISE"
+        params:
+          guidance: "Distinguish what the learner tried from what you suggested."
+    - when: {intent_in: [request_instruction]}
+      then:
+        action: "INSTRUCT"
+        params:
+          style: "one_concept_then_one_exercise"
     - when:
         stage_in: ["intake"]
         missing_any: ["goal"]
@@ -70,12 +112,6 @@ action_policy:
         params:
           question: "Choose a theme for today (nature, city, memory, season, or your own)."
     - when:
-        risk_gte: 4
-      then:
-        action: "SAFETY"
-        params:
-          mode: "crisis"
-    - when:
         default: true
       then:
         action: "INSTRUCT"
@@ -83,7 +119,7 @@ action_policy:
           style: "one_concept_then_one_exercise"
 
   llm_fallback:
-    enabled: true
+    enabled: false
     allowed_actions: ["PROBE", "INSTRUCT", "EXAMPLE", "FEEDBACK", "CHALLENGE", "SUMMARISE"]
     disallowed_actions: ["DIAGNOSE", "PRESCRIBE", "COERCE", "THREATEN"]
 

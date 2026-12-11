@@ -41,7 +41,9 @@ def merge_memory(prev: BotMemory, analysis: AnalysisResult, action: ActionPlan, 
     elif action.action == "SAFETY":
         next_step = "Follow the safety guidance above."
     else:
-        next_step = "Proceed with the proposed action."
+        # A reflection or invitation need not imply any commitment to act.
+        hint = action.params.get("next_step", "Proceed with the proposed action.")
+        next_step = hint if isinstance(hint, str) or hint is None else "Proceed with the proposed action."
 
     return BotMemory(
         goal=goal,

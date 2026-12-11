@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from copy import deepcopy
 from typing import Any, Callable, Dict, List, Optional, TypedDict
 
 from langgraph.config import get_stream_writer
@@ -189,6 +190,19 @@ def build_graph(*, domain_path: str | None = None, tutorial_path: str | None = N
     domain = load_domain(domain_path)
     tutorial_cfg = load_tutorial(tutorial_path)
 
+    # A pack can opt into a fixed vocabulary. Keep legacy packs open-ended.
+    intents = domain.action_policy.get("intents") or {}
+    analysis_schema = deepcopy(ANALYSIS_SCHEMA)
+    if intents:
+        if not isinstance(intents, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in intents.items()
+        ):
+            raise ValueError("action_policy.intents must map string IDs to descriptions")
+        labels = {**intents, "other": "No listed intent clearly matches this turn."}
+        analysis_schema["properties"]["user_intent"].update(
+            enum=list(labels), description=json.dumps(labels, ensure_ascii=False)
+        )
+
     async def ingest(state: GraphState) -> GraphState:
         state = _init_state(state)
         state["generated_reasoning"] = []
@@ -248,6 +262,8 @@ def build_graph(*, domain_path: str | None = None, tutorial_path: str | None = N
         instructions = (
             "You are an analysis engine for a domain-theory-driven conversational labour bot.\n"
             "Rules:\n"
+            "- Interpret short answers in light of the previous assistant reply.\n"
+            "- Use that reply only as context. Never attribute its suggestions to the user.\n"
             "- Extract facts ONLY if explicitly stated by the user.\n"
             "- Any inference must be emitted as a hypothesis (non-factive), with confidence and ask_confirmation.\n"
             "- If any red flags exist, include them in risk_flags and set safety_mode appropriately.\n"
@@ -262,10 +278,16 @@ def build_graph(*, domain_path: str | None = None, tutorial_path: str | None = N
 
         user_text = str(state.get("last_user_message") or "")
         red_flags = list(state.get("red_flags") or [])
+        # The actual question may differ from the planned next_step in memory.
+        previous_reply = state.get("assistant_message") or ""
+        card = ((state.get("status") or {}).get("user_card_md") or "").strip()
+        if card:
+            previous_reply = previous_reply.removesuffix("\n\n" + card)
         input_text = (
             "Bot memory (JSON):\n"
             f"{json.dumps(bot_mem, ensure_ascii=False)}\n\n"
             f"Red flags (deterministic match): {red_flags}\n\n"
+            f"Previous assistant reply (JSON): {json.dumps(previous_reply, ensure_ascii=False)}\n\n"
             "User message:\n"
             f"{user_text}"
         )
@@ -273,7 +295,7 @@ def build_graph(*, domain_path: str | None = None, tutorial_path: str | None = N
         data, _, generated_reasoning = await json_schema_call(
             model=_env("CLAB_MODEL", domain.model) or domain.model,
             schema_name="AnalysisResult",
-            schema=ANALYSIS_SCHEMA,
+            schema=analysis_schema,
             instructions=instructions,
             input_text=input_text,
             reasoning_effort=domain.reasoning_effort("analyze", "low"),
@@ -340,9 +362,10 @@ def build_graph(*, domain_path: str | None = None, tutorial_path: str | None = N
 
         # Safety policy instruction (if applicable)
         safety_text = ""
-        if analysis.safety_mode:
-            policy = (domain.safety.get("policies") or {}).get(analysis.safety_mode) or {}
-            safety_text = f"\nSAFETY MODE: {analysis.safety_mode}\nPOLICY: {json.dumps(policy, ensure_ascii=False)}\n"
+        safety_mode = analysis.safety_mode or (plan.params.get("mode") if plan.action == "SAFETY" else None)
+        if safety_mode:
+            policy = (domain.safety.get("policies") or {}).get(safety_mode) or {}
+            safety_text = f"\nSAFETY MODE: {safety_mode}\nPOLICY: {json.dumps(policy, ensure_ascii=False)}\n"
 
         style = domain.writing_style
         style_text = json.dumps(style, ensure_ascii=False)

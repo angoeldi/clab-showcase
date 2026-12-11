@@ -222,25 +222,34 @@ interventions:               # recommended
     label: "Open question"
   - id: "SUMMARISE"
     label: "Summary"
+  - id: "SAFETY"
+    label: "Safety"
 
-action_policy:               # required for deterministic routing
+action_policy:
+  intents:                          # optional mapping from label to meaning
+    request_summary: "Asks to recap the conversation so far."
   rules:
+    - when: {risk_gte: 4}
+      then:
+        action: "SAFETY"
+        params: {mode: "crisis"}
+    - when: {intent_in: [request_summary]}
+      then:
+        action: "SUMMARISE"
+        params: {guidance: "Separate agreed steps from suggestions."}
     - when:
-        stage_in: ["engage"]         # optional
-        risk_gte: 4                  # optional
-        missing_any: ["goal"]        # optional; supported: goal, constraints
+        stage_in: ["engage"]
+        missing_any: ["goal", "constraints"]
       then:
         action: "PROBE"
         params:
-          question: "What do you want to change?"
-    - when:
-        default: true
+          question: "What would you like to work on?"
+    - when: {default: true}
       then:
         action: "SUMMARISE"
-        params: {}
+
   llm_fallback:
-    enabled: true
-    allowed_actions: ["PROBE", "SUMMARISE", "SAFETY"]
+    enabled: false
 
 writing_style:               # optional but strongly recommended
   tone: "empathetic, concise"
@@ -258,9 +267,17 @@ safety:                      # optional but strongly recommended
       resources: ["US/Canada: 988 Suicide & Crisis Lifeline."]
 ```
 
-Important policy syntax note:
-- Rules must use `when` + `then`.
-- Older shorthand rule shapes (without `when`/`then`) are ignored by this runtime.
+### How action selection works
+
+The analyzer receives the current message, the prior assistant reply without its status card, and the thread’s working memory. It uses the reply to interpret short answers such as “yes” or “the second one”. An assistant suggestion alone does not establish a user commitment.
+
+- Define `action_policy.intents` to constrain `user_intent` to the labels you describe. The analyzer also gets `other` for unclear matches. Omit the mapping to keep free-form labels.
+- Rules use `when` and `then`. The first match wins. Put high-priority rules first. A `default: true` rule matches unconditionally and belongs last, on its own.
+- Combine `intent_in` and `stage_in` lists, a `risk_gte` threshold and `missing_any` in one rule to require all supplied conditions. `missing_any` checks whether at least one of `goal` and `constraints` that you list is missing from both analysis and memory.
+- The composer receives the selected action and its `params`. For actions other than `PROBE`, `SUMMARISE` and `SAFETY`, set `params.next_step` to a short status hint or `null` to omit the hint. A reflection can stand on its own.
+- Both examples have an unconditional default and disable the additional model call for action selection. A model fallback can only run if enabled and no rule matches. Older shorthand rules without `when` and `then` are skipped.
+
+To check an edit, run `python -m scripts.demo_policy`. The [demo](scripts/demo_policy.py) supplies fixed analysis labels and disables the model fallback in memory. Add a case for your new rule and check that a broader rule does not take precedence. The [policy tests](tests/test_policy.py) exercise every intervention in both examples.
 
 ### What must be in `tutorial.yaml`
 
@@ -352,11 +369,16 @@ with TestClient(app) as client:
 PY
 ```
 
-### Unit tests
+### Offline tests
+
+From the repository root in a virtual environment, install the development dependencies and run the suite. The graph tests use in-memory checkpoints and replace model calls with fixtures.
 
 ```bash
-pytest -q
+python -m pip install -e ".[dev]"
+python -m pytest -q
 ```
+
+The standalone scaffold has its own tests. Run `python -m pytest -q` from the generated project directory after installing its development dependencies.
 
 ## Endpoints
 

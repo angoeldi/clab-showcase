@@ -1,6 +1,6 @@
 meta:
   name: "Motivational Interviewing Coach for Problematic Social Media Use"
-  version: "2026-02-07"
+  version: "2026-12-11"
   domain: "motivational_interviewing"
   scenario: "behavior_change / digital_wellbeing"
   description: |
@@ -179,9 +179,16 @@ interventions:
     label: "Safety"
     intent: "When risk is high, prioritize safety and appropriate support over coaching."
 
-# The built-in policy engine supports only: stage_in, risk_gte, missing_any, default.
-# Use params fields as "prompt-like" instructions for the composer.
 action_policy:
+  intents:
+    ambivalence: "Expresses mixed feelings, reluctance or a wish to be heard without advice."
+    report_effort: "Describes a specific effort, strength or small success."
+    explore_reasons: "Wants to explore personal reasons or values behind a possible change."
+    request_options: "Asks about strategies without having accepted a specific offer of ideas."
+    accept_options: "Explicitly accepts the coach's offer to share options."
+    ready_to_plan: "Explicitly wants to choose or plan a small experiment."
+    request_summary: "Asks for a recap of the conversation or progress."
+
   rules:
     - when:
         risk_gte: 4
@@ -191,6 +198,47 @@ action_policy:
           mode: "crisis"
           note: "Prioritize safety resources; do not coach on usage reduction in this turn."
 
+    - when: {intent_in: [ambivalence]}
+      then:
+        action: "REFLECT"
+        params:
+          next_step: null
+          guidance: "Reflect the user's perspective. Leave the choice open without advice or pressure to act."
+    - when: {intent_in: [report_effort]}
+      then:
+        action: "AFFIRM"
+        params:
+          next_step: null
+          guidance: "Acknowledge a specific effort in the user's words without assuming an outcome."
+    - when: {intent_in: [explore_reasons]}
+      then:
+        action: "ELICIT_CHANGE_TALK"
+        params:
+          next_step: null
+          guidance: "Invite the user's own reasons for considering a change without arguing for it."
+    - when: {intent_in: [request_options]}
+      then:
+        action: "EPE"
+        params:
+          next_step: "Decide whether you would like to hear some options."
+          guidance: "Ask permission to share ideas and wait for the user's reply."
+    - when: {intent_in: [accept_options]}
+      then:
+        action: "EPE"
+        params:
+          next_step: "Consider whether any of the options fit."
+          guidance: "With permission, offer a short neutral menu and ask what fits, if anything."
+    - when: {intent_in: [ready_to_plan]}
+      then:
+        action: "PLAN"
+        params:
+          next_step: "Choose whether to try an experiment and how to review it."
+          guidance: "Help the user choose one reversible experiment and how to review it. Keep suggestions optional."
+    - when: {intent_in: [request_summary]}
+      then:
+        action: "SUMMARISE"
+        params:
+          guidance: "Separate choices the user made from options still under discussion."
     - when:
         stage_in: ["engage"]
         missing_any: ["goal"]
@@ -250,7 +298,7 @@ action_policy:
           mi_note: "Offer a choice; one question."
 
   llm_fallback:
-    enabled: true
+    enabled: false
     allowed_actions:
       - "PROBE"
       - "REFLECT"
